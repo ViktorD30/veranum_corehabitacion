@@ -6,6 +6,7 @@ import com.veranum.corehabitacion.dto.HabitacionRequest;
 import com.veranum.corehabitacion.dto.HabitacionResponse;
 import com.veranum.corehabitacion.service.HabitacionService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -23,6 +24,7 @@ import java.util.List;
         description = "Operaciones para crear, consultar, actualizar, cambiar estado y eliminar habitaciones del hotel"
 )
 
+@SecurityRequirement(name = "bearerAuth")
 @RestController
 @RequestMapping("/api/v1/habitaciones")
 public class HabitacionController {

@@ -1,5 +1,271 @@
 # Veranum Core Habitación
 
+
+## Seguridad JWT y autorización RBAC
+
+Actualización verificada el 29 de noviembre de 2026.
+
+El microservicio incorpora Spring Security y OAuth2 Resource Server
+para validar los JWT emitidos por veranum_coreusuario.
+
+Las instrucciones de ejecución y ejemplos HTTP anteriores
+deben complementarse con esta configuración de seguridad.
+
+### Tecnologías de seguridad
+
+- Spring Security 7.1.1.
+- OAuth2 Resource Server.
+- JWT con algoritmo HS256.
+- NimbusJwtDecoder.
+- Spring Security Test.
+- JUnit Jupiter.
+- Mockito.
+- MockMvc.
+
+### Configuración JWT
+
+| Elemento | Configuración |
+|---|---|
+| Algoritmo | HS256 |
+| Emisor | veranum-coreusuario |
+| Clave | JWT_SECRET |
+| Longitud mínima | 32 bytes UTF-8 |
+| Sesiones | STATELESS |
+| Claim de identidad | sub |
+| Claim de autorización | rol |
+| Vigencia habitual | 3600 segundos |
+
+La vigencia es configurada por Core Usuario.
+
+Configuración en application.properties:
+
+```properties
+jwt.secret=${JWT_SECRET}
+springdoc.swagger-ui.persistAuthorization=false
+```
+
+Core Habitación debe utilizar la misma clave JWT que Core Usuario
+y Core Reserva.
+
+Recuperar la variable de entorno en PowerShell:
+
+```powershell
+$env:JWT_SECRET = [Environment]::GetEnvironmentVariable("JWT_SECRET", "User")
+Test-Path Env:JWT_SECRET
+```
+
+Nunca publicar la clave real ni los tokens JWT.
+
+### Archivos incorporados
+
+| Archivo | Responsabilidad |
+|---|---|
+| JwtConfig.java | Validación de firma, emisor y expiración |
+| SecurityConfig.java | Autenticación y autorización RBAC |
+| OpenApiConfig.java | Configuración Bearer JWT en Swagger |
+| JwtConfigTest.java | Pruebas criptográficas |
+| SecurityConfigTest.java | Pruebas de autorización HTTP |
+
+### Matriz de permisos
+
+| Método | Endpoint | ADMIN | RECEPCIONISTA | CLIENTE |
+|---|---|---|---|---|
+| GET | /api/v1/habitaciones | Sí | Sí | Sí |
+| GET | /api/v1/habitaciones/{id} | Sí | Sí | Sí |
+| GET | /api/v1/habitaciones/disponibles | Sí | Sí | Sí |
+| POST | /api/v1/habitaciones | Sí | No | No |
+| PUT | /api/v1/habitaciones/{id} | Sí | No | No |
+| PUT | /api/v1/habitaciones/{id}/estado | Sí | Sí | No |
+| DELETE | /api/v1/habitaciones/{id} | Sí | No | No |
+
+Swagger UI y OpenAPI permanecen accesibles sin autenticación.
+
+### Flujo entre microservicios
+
+```mermaid
+flowchart LR
+    U[Core Usuario 8081] -->|Emite JWT| C[Cliente]
+    C -->|Bearer JWT| R[Core Reserva 8082]
+    C -->|Bearer JWT| H[Core Habitacion 8083]
+    R -->|Propaga JWT| H
+    H --> D[(MySQL)]
+```
+
+Core Reserva propaga el JWT del usuario autenticado mediante
+RestClient al consultar una habitación.
+
+Core Habitación valida localmente el token recibido.
+
+### Autenticación
+
+Obtener el token mediante:
+
+```http
+POST http://localhost:8081/api/v1/auth/login
+Content-Type: application/json
+```
+
+Utilizar las credenciales de un usuario autorizado.
+
+Enviar el token en las solicitudes protegidas:
+
+```http
+GET http://localhost:8083/api/v1/habitaciones
+Authorization: Bearer <JWT>
+```
+
+### Respuestas de seguridad
+
+| Código HTTP | Descripción |
+|---|---|
+| 401 Unauthorized | Token ausente, inválido o expirado |
+| 403 Forbidden | Permisos insuficientes |
+| 200 OK | Consulta autorizada |
+
+Las respuestas mantienen la estructura ApiResponse.
+
+### Swagger con JWT
+
+Swagger UI:
+
+http://localhost:8083/swagger-ui.html
+
+OpenAPI:
+
+http://localhost:8083/v3/api-docs
+
+1. Obtener JWT desde Core Usuario.
+2. Abrir Swagger UI.
+3. Presionar Authorize.
+4. Ingresar únicamente el token, sin el prefijo Bearer.
+5. Ejecutar el endpoint correspondiente.
+6. Verificar el código HTTP.
+
+### Pruebas automatizadas
+
+| Clase | Pruebas | Fallos | Errores |
+|---|---:|---:|---:|
+| JwtConfigTest | 4 | 0 | 0 |
+| SecurityConfigTest | 6 | 0 | 0 |
+| VeranumCorehabitacionApplicationTests | 1 | 0 | 0 |
+| TOTAL | 11 | 0 | 0 |
+
+Pruebas JWT:
+
+- Aceptar token válido.
+- Rechazar firma incorrecta.
+- Rechazar token expirado.
+- Rechazar emisor incorrecto.
+
+Pruebas HTTP:
+
+- Rechazar solicitud sin JWT.
+- Permitir listado ADMIN.
+- Permitir consulta por ID CLIENTE.
+- Impedir eliminación CLIENTE.
+- Impedir eliminación RECEPCIONISTA.
+- Permitir eliminación ADMIN con servicio simulado.
+
+Las pruebas MockMvc utilizan JWT firmados con claves ficticias
+y servicios simulados mediante Mockito.
+
+La prueba contextLoads requiere MySQL y la configuración JWT.
+
+Resultado Maven:
+
+```text
+Tests run: 11, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+```
+
+Tiempo de construcción: 37,381 segundos.
+
+### Compilación y ejecución
+
+```powershell
+.\mvnw.cmd clean install
+```
+
+Ejecutar pruebas:
+
+```powershell
+.\mvnw.cmd test
+```
+
+Ejecutar JAR:
+
+```powershell
+java -jar .\target\veranum_corehabitacion-0.0.1-SNAPSHOT.jar
+```
+
+Resultado comprobado:
+
+```text
+Spring Boot 4.1.1
+Java 17.0.19
+Tomcat started on port 8083
+Started VeranumCorehabitacionApplication
+```
+
+Tiempo de inicio: 9,051 segundos.
+
+### Pruebas funcionales verificadas
+
+| Prueba | Resultado |
+|---|---|
+| GET sin JWT | 401 |
+| Listado ADMIN | 200 |
+| Consulta por ID CLIENTE | 200 |
+| Habitaciones disponibles CLIENTE | 200 |
+| Eliminación denegada CLIENTE | 403 |
+| Integración Reserva - Habitación | Correcta |
+| Regla de capacidad desde Reserva | 400 |
+| Esquema Swagger Bearer JWT | Correcto |
+
+La integración se verificó mediante una solicitud de reserva
+con capacidad superior a la permitida.
+
+Core Reserva consultó Core Habitación propagando el JWT
+y rechazó la solicitud mediante su regla de negocio.
+
+### Estrategia Git para seguridad
+
+```text
+feature/jwt-security
+        |
+        v
+     develop
+        |
+        v
+       main
+```
+
+### Consideraciones de seguridad
+
+- No publicar contraseñas, claves secretas ni tokens.
+- Utilizar HTTPS en un entorno productivo.
+- Considerar rotación y gestión centralizada de claves.
+- Evaluar firma asimétrica y revocación de tokens.
+- Incorporar validación de audiencia cuando corresponda.
+- Las pruebas aprobadas no representan cobertura total del código.
+- La seguridad implementada corresponde al entorno de desarrollo.
+
+### Estado de la integración
+
+```text
+SPRING SECURITY              COMPLETADO
+AUTENTICACION JWT            COMPLETADO
+AUTORIZACION RBAC            COMPLETADO
+SWAGGER BEARER JWT           COMPLETADO
+PRUEBAS AUTOMATIZADAS        11/11
+MAVEN CLEAN INSTALL          BUILD SUCCESS
+EJECUCION JAR                CORRECTA
+INTEGRACION CON RESERVA      VERIFICADA
+```
+
+---
+
+
 Microservicio encargado de la gestión de habitaciones del sistema hotelero **Veranum**.
 
 Permite crear, consultar, actualizar, cambiar el estado y eliminar habitaciones mediante una API REST desarrollada con Spring Boot.
